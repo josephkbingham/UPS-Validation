@@ -1,0 +1,4 @@
+__pycache__/
+*.py[cod]
+~$*.xlsx
+UPS_Lithium_Validation_Test_Matrix_preview.xlsx
