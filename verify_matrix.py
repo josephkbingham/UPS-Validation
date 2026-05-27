@@ -65,6 +65,56 @@ TEST_EQUIPMENT_HEADERS = [
     "Technician Initials",
     "Notes",
 ]
+EVIDENCE_HEADERS = [
+    "ID",
+    "Parent / Section",
+    "Item",
+    "Measurement / Evidence",
+    "Operating Mode",
+    "Subsystem Under Stress",
+    "Required Gates",
+    "Gate Status",
+    "Measured Value",
+    "Unit",
+    "Lower Limit",
+    "Upper Limit",
+    "Margin",
+    "Uncertainty",
+    "Calibration Status",
+    "Limit Source",
+    "Report Ref / Rev",
+    "Result",
+    "Evidence File",
+    "Inspector",
+    "Date",
+    "Notes",
+]
+ENGINEERING_CONTROLLED_KEYS = [
+    "battery_low_voltage_threshold_v",
+    "creepage_required_mm",
+    "clearance_required_mm",
+    "capacity_published_ah",
+    "charge_voltage_max_v",
+    "battery_safety_data_package_id",
+    "bms_identity",
+    "bms_firmware_version",
+    "charger_profile_id",
+    "cell_identity",
+    "cell_chemistry",
+    "cell_capacity_ah",
+    "pack_configuration",
+    "max_width_in",
+    "max_depth_in",
+    "max_height_in",
+    "max_ups_only_weight_lb",
+    "max_ups_battery_weight_lb",
+    "cog_x_min_in",
+    "cog_x_max_in",
+    "cog_y_min_in",
+    "cog_y_max_in",
+    "cog_z_min_in",
+    "cog_z_max_in",
+]
 
 
 def fail(message: str) -> None:
@@ -126,6 +176,7 @@ def main() -> int:
     checklist = wb["Inspection Checklist"]
     equipment = wb["Test Equipment"]
     thresholds = wb["Threshold Calculations"]
+    evidence = wb["Evidence and Results"]
 
     equipment_headers = [equipment.cell(row=1, column=idx).value for idx in range(1, len(TEST_EQUIPMENT_HEADERS) + 1)]
     if equipment_headers != TEST_EQUIPMENT_HEADERS:
@@ -139,6 +190,16 @@ def main() -> int:
         fail(f"Test Equipment freeze panes should be C2, found {equipment.freeze_panes}")
     if not equipment.auto_filter.ref:
         fail("Expected autofilter ref on Test Equipment")
+
+    evidence_headers = [evidence.cell(row=1, column=idx).value for idx in range(1, len(EVIDENCE_HEADERS) + 1)]
+    if evidence_headers != EVIDENCE_HEADERS:
+        fail(f"Evidence headers mismatch. Found {evidence_headers}")
+    if not has_data_validation(evidence, "H"):
+        fail("Evidence gate-status dropdown validation missing")
+    if not has_data_validation(evidence, "O"):
+        fail("Evidence calibration-status dropdown validation missing")
+    if not has_data_validation(evidence, "R"):
+        fail("Evidence result dropdown validation missing")
 
     matrix_ids = row_by_id(matrix, 2)
     checklist_ids = row_by_id(checklist, 2)
@@ -168,6 +229,20 @@ def main() -> int:
                 missing_content.append(f"{item_id} missing {label}")
     if missing_content:
         fail("Missing technician-facing content: " + "; ".join(missing_content[:10]))
+
+    config_rows: Dict[str, int] = {}
+    config_sheet = wb["Configuration Inputs"]
+    for row_idx in range(2, config_sheet.max_row + 1):
+        value = config_sheet.cell(row=row_idx, column=2).value
+        if isinstance(value, str) and value.strip():
+            config_rows[value] = row_idx
+    for key in ENGINEERING_CONTROLLED_KEYS:
+        row_idx = config_rows.get(key)
+        if not row_idx:
+            fail(f"Missing engineering-controlled configuration key: {key}")
+        value = config_sheet.cell(row=row_idx, column=4).value
+        if value in ("", None):
+            fail(f"Engineering-controlled key is blank: {key}")
 
     if not MARKDOWN_PATH.exists():
         fail(f"Missing markdown file: {MARKDOWN_PATH}")
@@ -229,6 +304,15 @@ def main() -> int:
                 hyperlink_count += 1
     if hyperlink_count < 10:
         fail(f"Expected local source hyperlinks, found {hyperlink_count}")
+
+    evidence_ids = row_by_id(evidence, 1)
+    li_001_gates = evidence.cell(row=evidence_ids["UPS-LI-001"], column=7).value or ""
+    li_006_gates = evidence.cell(row=evidence_ids["UPS-LI-006"], column=7).value or ""
+    if "PG-004" not in li_001_gates:
+        fail("UPS-LI-001 evidence row missing lithium gate PG-004")
+    for gate in ["PG-004", "PG-005", "PG-006"]:
+        if gate not in li_006_gates:
+            fail(f"UPS-LI-006 evidence row missing lithium gate {gate}")
 
     print("Workbook verification passed")
     print(f"Standards rows: {standard_count}")
