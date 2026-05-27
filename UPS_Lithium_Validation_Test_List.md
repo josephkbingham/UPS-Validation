@@ -34,7 +34,7 @@ This file is now paired with reproducible Python helpers:
 | `Test Matrix` | Standards and internal FAT matrix with formula-driven procedures and criteria. | ID, source, applies, Procedure (Setpoints), Pass/Fail (Numeric), evidence, result. |
 | `Inspection Checklist` | Granular mechanical, size/weight, enclosure, and lithium safeguard inspections. | Item ID, parent ID, inspection item, procedure, criteria, photo, result, initials. |
 | `Threshold Calculations` | Formula-driven derived limits and load setpoints. | Threshold, value formula, unit, used by rows. |
-| `Evidence and Results` | Measurement and objective-evidence capture rows. | ID, measured value, lower/upper limit, result, evidence link, reviewer. |
+| `Evidence and Results` | Measurement and objective-evidence capture rows. | ID, operating mode, subsystem under stress, required gates, measured value, lower/upper limit, margin, calibration status, result, evidence link, reviewer. |
 | `Source Traceability` | Source linkage for each generated row. | ID, source reference, local PDF/file links, extraction status. |
 | `Open Items` | Known scope decisions and gaps. | Item, why, proposed resolution, owner, disposition. |
 

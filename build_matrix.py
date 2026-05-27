@@ -52,6 +52,8 @@ HYPERLINK_BLUE = "0563C1"
 
 RESULT_OPTIONS = "PASS,FAIL,N/A,DEFERRED"
 RESULT_VALUES = ["PASS", "FAIL", "N/A", "DEFERRED"]
+GATE_STATUS_OPTIONS = "Not Started,In Review,Approved,Rejected,Not Applicable"
+CALIBRATION_STATUS_OPTIONS = "Current,Expired,Not Required,Lab Report Controlled"
 
 
 thin_gray = Side(style="thin", color=BORDER_GRAY)
@@ -494,32 +496,153 @@ def write_threshold_calculations(wb: Workbook) -> None:
     set_column_widths(ws, [("A", 34), ("B", 24), ("C", 14), ("D", 34), ("E", 58)])
 
 
+def required_gates(identifier: str, parent_identifier: str = "") -> str:
+    lithium_gates = "PG-001; PG-004; PG-005; PG-006"
+    if identifier == "UPS-LI-001":
+        return "PG-001; PG-004"
+    if identifier in {"UPS-LI-002", "UPS-LI-003"}:
+        return "PG-001; PG-004; PG-005; PG-006"
+    if identifier.startswith("UPS-LI-"):
+        return lithium_gates
+    if parent_identifier.startswith("UPS-LI-"):
+        return "PG-001; PG-004; PG-006"
+    return "PG-001"
+
+
+def operating_mode_for(identifier: str, name: str, section: str) -> str:
+    name_lower = name.lower()
+    if identifier.startswith("UPS-LI-") or (identifier.startswith("INS-") and section == "Lithium safeguards"):
+        return "Battery mode / lab-controlled safety test"
+    if "snmp" in name_lower or identifier in {"UPS-24765-037", "UPS-INT-022", "UPS-INT-023", "UPS-INT-024", "UPS-INT-025"}:
+        return "SNMP polling"
+    if "transfer" in name_lower:
+        return "Transfer event"
+    if "bypass" in name_lower:
+        return "Bypass mode"
+    if "battery" in name_lower or "runtime" in name_lower:
+        return "Battery mode"
+    if "thermal" in name_lower or "temperature" in name_lower:
+        return "Low-line full-load"
+    if identifier.startswith("INS-"):
+        return "Unpowered inspection"
+    return "Online / double-conversion"
+
+
+def subsystem_for(identifier: str, name: str, section: str) -> str:
+    name_lower = name.lower()
+    if identifier.startswith("UPS-LI-") or (identifier.startswith("INS-") and section == "Lithium safeguards"):
+        return "Battery pack, BMS, charger safety path"
+    if "snmp" in name_lower or identifier in {"UPS-24765-037", "UPS-INT-022", "UPS-INT-023", "UPS-INT-024", "UPS-INT-025"}:
+        return "Communications card / firmware mapping"
+    if "transfer" in name_lower or "bypass" in name_lower:
+        return "Static switch / inverter sync / bypass logic"
+    if "thermal" in name_lower or "temperature" in name_lower:
+        return "Thermal path and power stage"
+    if section == "Mechanical/construction":
+        return "Mechanical enclosure and wiring harness"
+    if section == "Size/weight":
+        return "Mechanical envelope and handling interfaces"
+    if section == "Enclosure":
+        return "Enclosure barriers, drains, and seals"
+    if "insulation" in name_lower or "dielectric" in name_lower or "leakage" in name_lower:
+        return "Isolation barriers and protective earth path"
+    return "PFC front end, inverter, DC bus"
+
+
+def evidence_limit_for(identifier: str, parent_identifier: str = "") -> Tuple[str, str, str, str]:
+    limits = {
+        "UPS-24765-004": ("=insulation_resistance_min_megohm", "", "Mohm", "Configuration Inputs: insulation_resistance_min_megohm"),
+        "UPS-24765-013": ("=output_voltage_low_v", "=output_voltage_high_v", "V rms", "Configuration Inputs: output_voltage_low_v/output_voltage_high_v"),
+        "UPS-24765-015": ("", "=transient_deviation_v_limit", "V", "Configuration Inputs: transient_deviation_v_limit"),
+        "UPS-24765-016": ("", "=voltage_modulation_v_limit", "V", "Configuration Inputs: voltage_modulation_v_limit"),
+        "UPS-24765-017": ("", "=single_harmonic_v_limit", "V", "Configuration Inputs: single_harmonic_v_limit"),
+        "UPS-24765-018": ("=phase_angle_nominal_deg-phase_angle_tolerance_deg", "=phase_angle_nominal_deg+phase_angle_tolerance_deg", "deg", "Configuration Inputs: phase_angle_nominal_deg/phase_angle_tolerance_deg"),
+        "UPS-24765-023": ("=battery_runtime_required_min", "", "min", "Configuration Inputs: battery_runtime_required_min"),
+        "UPS-24765-026": ("", "=transfer_time_limit_ms", "ms", "Configuration Inputs: transfer_time_limit_ms"),
+        "UPS-24765-028": ("", "=governing_leakage_limit_ma", "mA", "Configuration Inputs: governing_leakage_limit_ma"),
+        "UPS-1399-002": ("=V_transient_low", "=V_transient_high", "V rms", "Configuration Inputs: V_transient_low/V_transient_high"),
+        "UPS-1399-011": ("", "=hbi_high_freq_limit_ma", "mA", "Configuration Inputs: hbi_low_freq_limit_ma/hbi_high_freq_limit_ma"),
+        "UPS-1399-012": ("=insulation_resistance_min_megohm", "", "Mohm", "Configuration Inputs: insulation_resistance_min_megohm"),
+        "UPS-LI-005": ("", "=lithium_peak_pressure_pct_yield", "percent yield", "Configuration Inputs: lithium_peak_pressure_pct_yield"),
+        "INS-SIZE-001": ("", "=max_width_in", "in", "Configuration Inputs: max_width_in"),
+        "INS-SIZE-002": ("", "=max_depth_in", "in", "Configuration Inputs: max_depth_in"),
+        "INS-SIZE-003": ("", "=max_height_in", "in", "Configuration Inputs: max_height_in"),
+        "INS-SIZE-004": ("", "=max_ups_only_weight_lb", "lb", "Configuration Inputs: max_ups_only_weight_lb"),
+        "INS-SIZE-005": ("", "=max_ups_battery_weight_lb", "lb", "Configuration Inputs: max_ups_battery_weight_lb"),
+    }
+    if identifier in limits:
+        return limits[identifier]
+    if parent_identifier in limits:
+        return limits[parent_identifier]
+    return ("", "", "", "See Test Matrix/Inspection criteria")
+
+
 def write_evidence_results(wb: Workbook) -> None:
     ws = wb["Evidence and Results"]
     headers = [
-        "ID", "Parent / Section", "Item", "Measurement / Evidence", "Measured Value", "Unit",
-        "Lower Limit", "Upper Limit", "Limit Source", "Result", "Evidence File", "Inspector",
-        "Date", "Notes",
+        "ID", "Parent / Section", "Item", "Measurement / Evidence", "Operating Mode", "Subsystem Under Stress",
+        "Required Gates", "Gate Status", "Measured Value", "Unit", "Lower Limit", "Upper Limit", "Margin",
+        "Uncertainty", "Calibration Status", "Limit Source", "Report Ref / Rev", "Result", "Evidence File",
+        "Inspector", "Date", "Notes",
     ]
     write_header(ws, headers)
     row_idx = 2
     for row in MATRIX_ROWS:
+        lower_limit, upper_limit, unit, limit_source = evidence_limit_for(row.test_id)
         ws.cell(row=row_idx, column=1, value=row.test_id)
         ws.cell(row=row_idx, column=2, value=row.section)
         ws.cell(row=row_idx, column=3, value=row.name)
         ws.cell(row=row_idx, column=4, value=row.evidence)
-        ws.cell(row=row_idx, column=9, value="See Test Matrix formula-driven criteria")
+        ws.cell(row=row_idx, column=5, value=operating_mode_for(row.test_id, row.name, row.section))
+        ws.cell(row=row_idx, column=6, value=subsystem_for(row.test_id, row.name, row.section))
+        ws.cell(row=row_idx, column=7, value=required_gates(row.test_id))
+        ws.cell(row=row_idx, column=11, value=lower_limit)
+        ws.cell(row=row_idx, column=12, value=upper_limit)
+        ws.cell(row=row_idx, column=10, value=unit)
+        ws.cell(row=row_idx, column=13, value=f'=IFERROR(IF(AND(ISNUMBER(I{row_idx}),ISNUMBER(K{row_idx}),ISNUMBER(L{row_idx})),MIN(I{row_idx}-K{row_idx},L{row_idx}-I{row_idx}),IF(AND(ISNUMBER(I{row_idx}),ISNUMBER(K{row_idx}),L{row_idx}=""),I{row_idx}-K{row_idx},IF(AND(ISNUMBER(I{row_idx}),K{row_idx}="",ISNUMBER(L{row_idx})),L{row_idx}-I{row_idx},""))),"")')
+        ws.cell(row=row_idx, column=16, value=limit_source)
         row_idx += 1
     for item in INSPECTION_ITEMS:
+        lower_limit, upper_limit, unit, limit_source = evidence_limit_for(item.item_id, item.parent_id)
         ws.cell(row=row_idx, column=1, value=item.item_id)
         ws.cell(row=row_idx, column=2, value=item.parent_id)
         ws.cell(row=row_idx, column=3, value=item.item)
         ws.cell(row=row_idx, column=4, value="Inspection photo/file and initials")
-        ws.cell(row=row_idx, column=9, value="See Inspection Checklist criteria")
+        ws.cell(row=row_idx, column=5, value=operating_mode_for(item.item_id, item.item, item.section))
+        ws.cell(row=row_idx, column=6, value=subsystem_for(item.item_id, item.item, item.section))
+        ws.cell(row=row_idx, column=7, value=required_gates(item.item_id, item.parent_id))
+        ws.cell(row=row_idx, column=11, value=lower_limit)
+        ws.cell(row=row_idx, column=12, value=upper_limit)
+        ws.cell(row=row_idx, column=10, value=unit)
+        ws.cell(row=row_idx, column=13, value=f'=IFERROR(IF(AND(ISNUMBER(I{row_idx}),ISNUMBER(K{row_idx}),ISNUMBER(L{row_idx})),MIN(I{row_idx}-K{row_idx},L{row_idx}-I{row_idx}),IF(AND(ISNUMBER(I{row_idx}),ISNUMBER(K{row_idx}),L{row_idx}=""),I{row_idx}-K{row_idx},IF(AND(ISNUMBER(I{row_idx}),K{row_idx}="",ISNUMBER(L{row_idx})),L{row_idx}-I{row_idx},""))),"")')
+        ws.cell(row=row_idx, column=16, value=limit_source)
         row_idx += 1
     style_data_range(ws, len(headers))
-    apply_common_sheet_setup(ws, len(headers), result_col=10, freeze="B2")
-    set_column_widths(ws, [("A", 18), ("B", 20), ("C", 36), ("D", 42), ("E", 16), ("F", 12), ("G", 18), ("H", 18), ("I", 36), ("J", 12), ("K", 28), ("L", 16), ("M", 14), ("N", 40)])
+    apply_common_sheet_setup(ws, len(headers), result_col=18, freeze="B2")
+
+    gate_status_range = f"H2:H{ws.max_row}"
+    gate_validation = DataValidation(type="list", formula1=f'"{GATE_STATUS_OPTIONS}"', allow_blank=True)
+    gate_validation.error = "Choose Not Started, In Review, Approved, Rejected, or Not Applicable."
+    gate_validation.errorTitle = "Invalid gate status"
+    ws.add_data_validation(gate_validation)
+    gate_validation.add(gate_status_range)
+    ws.conditional_formatting.add(gate_status_range, CellIsRule(operator="equal", formula=['"Approved"'], fill=PatternFill("solid", fgColor=GREEN)))
+    ws.conditional_formatting.add(gate_status_range, CellIsRule(operator="equal", formula=['"Rejected"'], fill=PatternFill("solid", fgColor=RED)))
+    ws.conditional_formatting.add(gate_status_range, CellIsRule(operator="equal", formula=['"In Review"'], fill=PatternFill("solid", fgColor=ORANGE)))
+    ws.conditional_formatting.add(gate_status_range, CellIsRule(operator="equal", formula=['"Not Started"'], fill=PatternFill("solid", fgColor=GRAY)))
+
+    calibration_range = f"O2:O{ws.max_row}"
+    calibration_validation = DataValidation(type="list", formula1=f'"{CALIBRATION_STATUS_OPTIONS}"', allow_blank=True)
+    calibration_validation.error = "Choose Current, Expired, Not Required, or Lab Report Controlled."
+    calibration_validation.errorTitle = "Invalid calibration status"
+    ws.add_data_validation(calibration_validation)
+    calibration_validation.add(calibration_range)
+    ws.conditional_formatting.add(calibration_range, CellIsRule(operator="equal", formula=['"Current"'], fill=PatternFill("solid", fgColor=GREEN)))
+    ws.conditional_formatting.add(calibration_range, CellIsRule(operator="equal", formula=['"Expired"'], fill=PatternFill("solid", fgColor=RED)))
+    ws.conditional_formatting.add(calibration_range, CellIsRule(operator="equal", formula=['"Lab Report Controlled"'], fill=PatternFill("solid", fgColor=LIGHT_BLUE)))
+    ws.conditional_formatting.add(calibration_range, CellIsRule(operator="equal", formula=['"Not Required"'], fill=PatternFill("solid", fgColor=GRAY)))
+
+    set_column_widths(ws, [("A", 18), ("B", 20), ("C", 30), ("D", 34), ("E", 22), ("F", 34), ("G", 24), ("H", 16), ("I", 16), ("J", 12), ("K", 16), ("L", 16), ("M", 14), ("N", 14), ("O", 20), ("P", 34), ("Q", 24), ("R", 12), ("S", 28), ("T", 16), ("U", 14), ("V", 34)])
 
 
 def write_source_traceability(wb: Workbook) -> None:
